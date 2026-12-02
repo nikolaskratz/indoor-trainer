@@ -17,7 +17,7 @@ import {
 import { SERVICE, SERVICE_LABEL } from '../ble/uuids.ts'
 import { PowerChart, type ChartPoint } from '../components/PowerChart.tsx'
 import { Button, Card, Stat } from '../components/ui.tsx'
-import { evaluateErgStep, type ErgStepResult } from '../ergTest.ts'
+import { describeFloor, evaluateErgStep, evaluateFloorStage, type ErgStepResult, type FloorStage } from '../ergTest.ts'
 import { activeRide } from '../lib/activeRide.ts'
 import { useStore } from '../lib/store.ts'
 
@@ -25,6 +25,19 @@ import { useStore } from '../lib/store.ts'
 const STEP_SECONDS = Math.max(4, Number(new URLSearchParams(location.search).get('step')) || 20)
 
 type Check = 'pass' | 'fail' | 'pending'
+
+/** Cadences of the minimum resistance test, and the low target it sets (unless the trainer's minimum is higher). */
+const FLOOR_CADENCES = [70, 85, 100]
+const FLOOR_TARGET_W = 40
+
+interface FloorRun {
+  gear: string
+  targetW: number
+  stages: FloorStage[]
+  summary: string
+}
+
+type Point = ChartPoint & { cadenceRpm: number | null }
 
 interface ErgRun {
   state: 'idle' | 'running' | 'done' | 'aborted'
@@ -51,7 +64,14 @@ export function HardwareCheck() {
   const [copied, setCopied] = useState(false)
   const [chart, setChart] = useState<ChartPoint[]>([])
   const [now, setNow] = useState(() => Date.now())
-  const pointsRef = useRef<ChartPoint[]>([])
+  const pointsRef = useRef<Point[]>([])
+  const [gear, setGear] = useState('')
+  const [floor, setFloor] = useState<{ running: boolean; message: string; stages: FloorStage[] }>({
+    running: false,
+    message: '',
+    stages: [],
+  })
+  const [floorRuns, setFloorRuns] = useState<FloorRun[]>([])
   const abortRef = useRef(false)
 
   if (l.powerW !== null && !sawPower) setSawPower(true)
@@ -62,7 +82,11 @@ export function HardwareCheck() {
   useEffect(
     () =>
       onPower((reading) => {
-        pointsRef.current.push({ ...reading, targetW: connection.get().trainer.targetW })
+        pointsRef.current.push({
+          ...reading,
+          targetW: connection.get().trainer.targetW,
+          cadenceRpm: live.get().cadenceRpm,
+        })
         if (pointsRef.current.length > 4000) pointsRef.current.splice(0, 1000)
       }),
     [],
@@ -137,6 +161,45 @@ export function HardwareCheck() {
     })
   }
 
+  const runFloorTest = async () => {
+    const targetW = Math.max(FLOOR_TARGET_W, trainer.info?.powerRange?.minW ?? 0)
+    const label = gear.trim() || `Run ${floorRuns.length + 1}`
+    abortRef.current = false
+    const stages: FloorStage[] = []
+    setFloor({ running: true, message: 'Taking control of the trainer', stages })
+    addLog(`[test] Minimum resistance test started (${label}): target ${targetW} W, ${FLOOR_CADENCES.join('/')} rpm, ${STEP_SECONDS} s each`)
+    if (!(await setTarget(targetW))) {
+      setFloor({ running: false, message: `The trainer rejected the ${targetW} W target.`, stages })
+      addLog(`[test] Aborted: target ${targetW} W rejected`)
+      return
+    }
+    for (const [i, rpm] of FLOOR_CADENCES.entries()) {
+      const start = Date.now()
+      for (let left = STEP_SECONDS; left > 0 && !abortRef.current; left--) {
+        setFloor({
+          running: true,
+          message: `Step ${i + 1} of ${FLOOR_CADENCES.length}: pedal at about ${rpm} rpm (${left} s)`,
+          stages: [...stages],
+        })
+        await sleep(1000)
+      }
+      if (abortRef.current) break
+      const stage = evaluateFloorStage(pointsRef.current, targetW, rpm, start, Date.now())
+      stages.push(stage)
+      addLog(`[test] At ${stage.cadenceRpm ?? '?'} rpm (asked ${rpm}): ${stage.powerW ?? '?'} W`)
+    }
+    await releaseTarget()
+    if (abortRef.current) {
+      setFloor({ running: false, message: 'Test stopped.', stages })
+      return
+    }
+    const summary = describeFloor(stages, targetW)
+    addLog(`[test] ${label}: ${summary}`)
+    setFloorRuns((runs) => [...runs, { gear: label, targetW, stages, summary }])
+    setFloor({ running: false, message: `${label}: ${summary}`, stages: [] })
+    setGear('')
+  }
+
   const info = trainer.info
   const hasFtms = info?.services.includes(SERVICE.FTMS) ?? false
   const ergCheck: Check =
@@ -182,6 +245,19 @@ export function HardwareCheck() {
           ].join('\n')
         : '  not connected',
       '',
+      'Minimum resistance test:',
+      floorRuns.length
+        ? floorRuns
+            .map((run) =>
+              [
+                `  ${run.gear} (target ${run.targetW} W):`,
+                ...run.stages.map((st) => `    asked ${st.askedRpm} rpm: rode ${st.cadenceRpm ?? '?'} rpm, ${st.powerW ?? '?'} W`),
+                `    ${run.summary}`,
+              ].join('\n'),
+            )
+            .join('\n')
+        : '  not run',
+      '',
       'ERG test:',
       erg.results.length
         ? erg.results
@@ -209,7 +285,7 @@ export function HardwareCheck() {
     }
   }
 
-  const testing = erg.state === 'running'
+  const testing = erg.state === 'running' || floor.running
   const busy = testing || ride !== null
 
   return (
@@ -419,6 +495,72 @@ export function HardwareCheck() {
                         <td className={r.pass ? 'text-teal-700 dark:text-teal-400' : 'text-red-700 dark:text-red-400'}>
                           {r.pass ? 'pass' : (r.reason ?? 'fail')}
                         </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="mt-5 border-t border-stone-200 pt-4 dark:border-stone-800" data-testid="floor-test">
+              <h3 className="text-sm font-semibold">
+                Minimum resistance test (about {STEP_SECONDS * FLOOR_CADENCES.length} seconds)
+              </h3>
+              <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">
+                ERG mode cannot make pedalling easier than the trainer is with its brake off, and that minimum rises
+                with the speed of the flywheel, so with your gear and cadence. If a workout feels like it forces a very
+                low cadence, this is usually why. The test sets a very low target and asks you to pedal at{' '}
+                {FLOOR_CADENCES.join(', ')} rpm; the power you still produce is the lowest the trainer can go. Run it
+                once in every gear you ride in, for example small and big chainring.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <label className="flex items-center gap-1">
+                  Gear
+                  <input
+                    value={gear}
+                    onChange={(e) => setGear(e.target.value)}
+                    disabled={testing}
+                    placeholder="e.g. small chainring"
+                    className="w-48 rounded border border-stone-300 bg-white px-2 py-1.5 dark:border-stone-700 dark:bg-stone-900"
+                  />
+                </label>
+                {floor.running ? (
+                  <Button onClick={() => (abortRef.current = true)} kind="quiet">
+                    Stop test
+                  </Button>
+                ) : (
+                  <Button onClick={() => void runFloorTest()} disabled={busy}>
+                    Run minimum resistance test
+                  </Button>
+                )}
+              </div>
+              {floor.message && (
+                <p className="mt-3 text-sm font-medium" data-testid="floor-message">
+                  {floor.message}
+                </p>
+              )}
+              {floorRuns.length > 0 && (
+                <table className="mt-2 w-full max-w-xl text-left text-sm" data-testid="floor-results">
+                  <thead className="text-xs text-stone-500">
+                    <tr>
+                      <th className="py-1 font-normal">Gear</th>
+                      {FLOOR_CADENCES.map((rpm) => (
+                        <th key={rpm} className="font-normal">
+                          Asked {rpm} rpm
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {floorRuns.map((run, i) => (
+                      <tr key={i} className="border-t border-stone-200 dark:border-stone-800">
+                        <td className="py-1">{run.gear}</td>
+                        {run.stages.map((st) => (
+                          <td key={st.askedRpm} className={st.aboveTarget ? '' : 'text-teal-700 dark:text-teal-400'}>
+                            {st.powerW === null ? 'no data' : `${st.powerW} W`}
+                            {st.cadenceRpm !== null && <span className="text-stone-500"> at {st.cadenceRpm} rpm</span>}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>

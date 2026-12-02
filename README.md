@@ -21,7 +21,10 @@ Live: https://nikolaskratz.github.io/indoor-trainer/
   that copy. When signed in, `src/lib/sync.ts` mirrors profile, workouts and rides to the
   tables `turbo_profile`, `turbo_workouts` and `turbo_rides` (see `supabase/migrations`); per
   item the side that changed it last wins, deletions are kept as markers.
-- Hardware check page (`#/check`) to verify trainer and strap.
+- Hardware check page (`#/check`) to verify trainer and strap, with an ERG test and a minimum
+  resistance test: the lowest power the trainer can hold at 70, 85 and 100 rpm in the current
+  gear. It explains ERG forcing a very low cadence at low targets (a hard gear, or a trainer
+  with one sprocket such as a Zwift Cog).
 
 - Workouts from a description ("45 min easy Z2 with some variations"): sign in; the Supabase
   edge function `supabase/functions/turbo-workout` asks Claude for a structured workout. The

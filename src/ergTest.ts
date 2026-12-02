@@ -69,3 +69,53 @@ export function evaluateErgStep(
     reason: pass ? undefined : `held ${rounded} W instead of ${targetW} W`,
   }
 }
+
+// The minimum resistance test: ERG cannot brake less than the trainer does with the brake
+// off, and that minimum rises with flywheel speed. With a very low target set, the power
+// measured at a given cadence is that minimum for the gear the rider is in.
+
+export interface FloorPoint extends PowerPoint {
+  cadenceRpm: number | null
+}
+
+export interface FloorStage {
+  /** The cadence the rider was asked for. */
+  askedRpm: number
+  /** Mean cadence and power over the final part of the stage; null without readings. */
+  cadenceRpm: number | null
+  powerW: number | null
+  /** True when the trainer stayed clearly above the low target: this is its minimum. */
+  aboveTarget: boolean
+}
+
+export function evaluateFloorStage(
+  samples: FloorPoint[],
+  targetW: number,
+  askedRpm: number,
+  startMs: number,
+  endMs: number,
+): FloorStage {
+  const windowMs = Math.min(8000, (endMs - startMs) / 2)
+  const tail = samples.filter((s) => s.t >= endMs - windowMs && s.t <= endMs)
+  const mean = (values: number[]) => (values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null)
+  const powerW = mean(tail.map((s) => s.powerW))
+  const cadenceRpm = mean(tail.map((s) => s.cadenceRpm).filter((c): c is number => c !== null && c > 0))
+  return { askedRpm, cadenceRpm, powerW, aboveTarget: powerW !== null && powerW > targetW + toleranceFor(targetW) }
+}
+
+/** One plain sentence on what a finished minimum resistance test means for riding ERG workouts. */
+export function describeFloor(stages: FloorStage[], targetW: number): string {
+  const measured = stages.filter((s) => s.powerW !== null && s.cadenceRpm !== null)
+  if (measured.length === 0) return 'No power or cadence readings arrived: were you pedalling?'
+  const above = measured.filter((s) => s.aboveTarget)
+  if (above.length === 0) {
+    const fastest = Math.max(...measured.map((s) => s.cadenceRpm!))
+    return `The trainer went down to ${targetW} W even at ${fastest} rpm: low targets work in this gear.`
+  }
+  const parts = above.map((s) => `${s.powerW} W at ${s.cadenceRpm} rpm`)
+  const slowest = above.reduce((a, b) => (b.powerW! < a.powerW! ? b : a))
+  return (
+    `In this gear the trainer cannot go below ${parts.join(', ')}. Targets under about ${slowest.powerW} W force a ` +
+    `cadence below ${slowest.cadenceRpm} rpm; an easier gear (smaller chainring or bigger sprocket) lowers the minimum.`
+  )
+}

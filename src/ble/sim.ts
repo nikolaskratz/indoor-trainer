@@ -118,11 +118,22 @@ let simPowerW = 0
 /** False while the simulated rider has stopped pedalling. */
 let simPedalling = true
 let simTrainer: SimDevice | null = null
+/** Cadence the simulated rider holds; null for the default of about 88 rpm. */
+let simCadence: number | null = null
+/** The trainer's minimum power at 90 rpm with the brake off; it scales with cadence squared. 0 = none. */
+let simFloorAt90 = 0
 
 /** Hooks for automated tests, exposed as window.__sim in simulation mode. */
 export const simControls = {
   setPedalling(on: boolean): void {
     simPedalling = on
+  },
+  setCadence(rpm: number | null): void {
+    simCadence = rpm
+  },
+  /** Gives the trainer a minimum resistance, as a real one has in a hard gear. */
+  setFloor(wattsAt90: number): void {
+    simFloorAt90 = wattsAt90
   },
   /** Drops the trainer connection as if it went out of range. */
   dropTrainer(): void {
@@ -165,11 +176,12 @@ function makeTrainer(): SimDevice {
 
   const tick = () => {
     // Power closes on the target with a time constant of about 2 s, like an ERG trainer.
-    const goal = simPedalling ? (targetW ?? FREE_RIDE_W) : 0
+    const cadence = simPedalling ? (simCadence ?? 88 + Math.sin(Date.now() / 4000) * 2) : 0
+    const floor = simFloorAt90 * (cadence / 90) ** 2
+    const goal = simPedalling ? Math.max(targetW ?? FREE_RIDE_W, floor) : 0
     powerW += (goal - powerW) * (TICK_MS / 2000) + (simPedalling ? (Math.random() - 0.5) * 6 : 0)
     powerW = simPedalling ? Math.max(0, powerW) : powerW < 3 ? 0 : powerW
     simPowerW = powerW
-    const cadence = simPedalling ? 88 + Math.sin(Date.now() / 4000) * 2 : 0
     const speedKph = 3.6 * Math.cbrt(powerW / 0.2)
     const p = Math.round(powerW)
     // flags 0x0044: instantaneous cadence and power present, speed present (bit 0 clear)
