@@ -9,7 +9,7 @@ Live: https://nikolaskratz.github.io/indoor-trainer/
 
 - Ready-made workouts with a preview (duration, intensity, training stress).
 - Ride screen: target and actual power, heart rate, cadence, step countdown, workout graph with
-  progress; pause, skip, intensity adjustment in 1 % steps, auto-pause, beeps.
+  progress; running numbers (averages, normalized power, TSS and IF so far, step average, maximums); pause, skip, intensity adjustment in 1 % steps, auto-pause, beeps.
 - Trainer control over FTMS, with automatic reconnect; heart rate strap.
 - Recording once a second, distance from a power-based speed model on a flat road.
 - Ride summary, history and TCX file download.

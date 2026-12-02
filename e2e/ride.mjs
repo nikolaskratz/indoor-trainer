@@ -67,6 +67,11 @@ await withApp(4180, async ({ page, base }) => {
   await page.getByText('Trainer reconnecting…').waitFor()
   await page.getByText('Sim Trainer 0001').waitFor({ timeout: 10000 })
   await page.screenshot({ path: `${shots}/ride.png`, fullPage: true })
+  // The running numbers fill in while riding
+  for (const id of ['ride-avg-power', 'ride-np', 'ride-step-avg', 'ride-avg-hr']) {
+    await page.getByTestId(id).getByText(/\d+ (W|bpm)/).waitFor()
+  }
+  await page.getByTestId('ride-tss').getByText(/^\d+$/).waitFor()
 
   // Reload mid-ride (after the periodic save), then resume
   await page.waitForTimeout(11000)

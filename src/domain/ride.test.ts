@@ -272,3 +272,42 @@ describe('changing the rest of a ride', () => {
     expect(world.targets.at(-1)).toBe(202)
   })
 })
+
+describe('live ride numbers', () => {
+  it('match the summary computed afterwards, and survive a reload', async () => {
+    const { summarize } = await import('./metrics.ts')
+    const { world, io, ride, run } = rig([step(120, 0.5), step(240, 1.1), step(120, 0.5)])
+    ride.start()
+    let i = 0
+    for (let s = 0; s < 300; s++) {
+      // Power that varies, a dropout and some coasting, as on a real trainer
+      world.reading = { powerW: s % 47 === 0 ? null : 120 + ((i++ * 37) % 160), cadenceRpm: s % 11 === 0 ? 0 : 88, hrBpm: 120 + (s % 30) }
+      run(1)
+    }
+    const view = ride.getView()
+    const summary = summarize(ride.samples, profile.ftp)
+    expect(view.npW).toBe(summary.normalizedPowerW)
+    expect(view.intensityFactor).toBe(summary.intensityFactor)
+    expect(view.tss).toBe(summary.tss)
+    expect(view.maxPowerW).toBe(summary.maxPowerW)
+    expect(view.maxHrBpm).toBe(summary.maxHrBpm)
+    expect(view.avgCadenceRpm).toBe(summary.avgCadenceRpm)
+    expect(view.avgSpeedKph).toBeCloseTo(summary.avgSpeedKph, 0)
+    const again = RideSession.restore(ride.snapshot(), io, { autoPause: true }).getView()
+    expect([again.npW, again.tss, again.maxPowerW, again.stepAvgPowerW]).toEqual([view.npW, view.tss, view.maxPowerW, view.stepAvgPowerW])
+  })
+
+  it('averages the current step only', () => {
+    const { world, ride, run } = rig([step(20, 0.5), step(20, 1.0)])
+    ride.start()
+    world.reading = { powerW: 100, cadenceRpm: 90, hrBpm: 120 }
+    run(20)
+    expect(ride.getView().stepAvgPowerW).toBeNull() // the new step has no recorded second yet
+    world.reading = { powerW: 210, cadenceRpm: 90, hrBpm: 130 }
+    run(5)
+    world.reading = { powerW: 190, cadenceRpm: 90, hrBpm: 130 }
+    run(5)
+    expect(ride.getView().stepAvgPowerW).toBe(200)
+    expect(ride.getView().avgPowerW).toBe(133)
+  })
+})

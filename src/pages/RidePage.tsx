@@ -57,6 +57,8 @@ function Big({
   )
 }
 
+const dash = (value: number | null, unit?: string) => (value === null ? '–' : unit ? `${value} ${unit}` : String(value))
+
 function Small({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
     <div className="rounded-lg bg-stone-100 px-3 py-2 dark:bg-stone-800">
@@ -190,7 +192,7 @@ function Ride({ session }: { session: RideSession }) {
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-2 md:grid-cols-7">
+      <div className="grid grid-cols-4 gap-2 md:grid-cols-8" data-testid="ride-fields">
         <Small label="Cadence" value={view.live.cadenceRpm === null ? '–' : `${Math.round(view.live.cadenceRpm)} rpm`} />
         <Small label="Speed" value={`${view.speedKph.toFixed(1)} km/h`} />
         <Small label="Distance" value={`${(view.distanceM / 1000).toFixed(2)} km`} testId="ride-distance" />
@@ -200,8 +202,18 @@ function Ride({ session }: { session: RideSession }) {
           testId="ride-remaining"
           value={rampTest && (view.segment?.index ?? 0) < cooldownIndex ? 'open' : formatDuration(view.totalS - view.positionS)}
         />
-        <Small label="Avg power" value={view.avgPowerW === null ? '–' : `${view.avgPowerW} W`} />
         <Small label="Work" value={`${Math.round(view.workKJ)} kJ`} />
+        <Small label="TSS" value={dash(view.tss)} testId="ride-tss" />
+        <Small label="IF" value={view.intensityFactor === null ? '–' : view.intensityFactor.toFixed(2)} />
+
+        <Small label="Step avg" value={dash(view.stepAvgPowerW, 'W')} testId="ride-step-avg" />
+        <Small label="Avg power" value={dash(view.avgPowerW, 'W')} testId="ride-avg-power" />
+        <Small label="NP" value={dash(view.npW, 'W')} testId="ride-np" />
+        <Small label="Max power" value={dash(view.maxPowerW, 'W')} />
+        <Small label="Avg HR" value={dash(view.avgHrBpm, 'bpm')} testId="ride-avg-hr" />
+        <Small label="Max HR" value={dash(view.maxHrBpm, 'bpm')} />
+        <Small label="Avg cadence" value={dash(view.avgCadenceRpm, 'rpm')} />
+        <Small label="Avg speed" value={view.activeS ? `${view.avgSpeedKph.toFixed(1)} km/h` : '–'} />
       </div>
 
       <Card>

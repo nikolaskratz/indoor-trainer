@@ -134,21 +134,23 @@ export async function disconnectStrava(): Promise<void> {
 export function rideTcx(ride: SavedRide): string {
   return buildTcx({
     name: ride.workout.name,
-    notes: `${ride.workout.name}. ${ride.workout.description}`,
+    notes: ride.workout.name,
     startTs: ride.startTs,
     samples: ride.samples,
     segments: flatten(ride.workout.blocks),
   })
 }
 
-function rideDescription(ride: SavedRide): string {
+/** The activity's description on Strava: one compact line of numbers, no workout text. */
+export function rideDescription(ride: SavedRide): string {
   const s = ride.summary
-  const facts = [
+  return [
     s.normalizedPowerW !== null && `NP ${s.normalizedPowerW} W`,
     s.intensityFactor !== null && `IF ${s.intensityFactor.toFixed(2)}`,
     s.tss !== null && `TSS ${s.tss}`,
-  ].filter(Boolean)
-  return [ride.workout.description, facts.join(' · '), 'Ridden with Indoor Trainer'].filter(Boolean).join('\n')
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

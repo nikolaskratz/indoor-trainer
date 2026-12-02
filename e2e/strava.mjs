@@ -106,7 +106,7 @@ await withApp(4182, async ({ page, base }) => {
   check(sent.name === 'Quick check (8 min)', `unexpected activity name ${sent.name}`)
   check(/^ride-\d+$/.test(sent.externalId), `unexpected external id ${sent.externalId}`)
   check(sent.tcx.includes('<TrainingCenterDatabase') && (sent.tcx.match(/<Trackpoint>/g) ?? []).length > 60, 'the ride file is missing or short')
-  check(sent.description.includes('Ridden with Indoor Trainer') && /NP \d+ W/.test(sent.description), 'description lacks the ride facts')
+  check(/^NP \d+ W · IF \d\.\d\d · TSS \d+$/.test(sent.description), `the description is not one compact line: ${sent.description}`)
   await page.screenshot({ path: `${process.env.SHOTS ?? 'e2e'}/strava.png`, fullPage: true })
 
   // The link survives a reload, and there is no second upload button

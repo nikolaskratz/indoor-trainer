@@ -70,6 +70,18 @@ export interface RideView {
   avgHrBpm: number | null
   workKJ: number
   sampleCount: number
+  /** Normalized power so far, as the summary computes it; null before any power reading. */
+  npW: number | null
+  /** Intensity factor and training stress so far, from normalized power and FTP. */
+  intensityFactor: number | null
+  tss: number | null
+  maxPowerW: number | null
+  maxHrBpm: number | null
+  /** Average cadence over the seconds spent pedalling. */
+  avgCadenceRpm: number | null
+  avgSpeedKph: number
+  /** Average power in the current step so far; null until a second of it is recorded. */
+  stepAvgPowerW: number | null
 }
 
 /** Everything needed to resume a ride after a reload. */
@@ -127,6 +139,20 @@ export class RideSession {
   private countPower = 0
   private sumHr = 0
   private countHr = 0
+  private sumCadence = 0
+  private countCadence = 0
+  private maxPower: number | null = null
+  private maxHr: number | null = null
+  /** Normalized power: the last 30 s of power, and the running sum of its 30 s means to the 4th. */
+  private npWindow: number[] = []
+  private npWindowSum = 0
+  private npSum4 = 0
+  private npCount = 0
+  private sumZeroFilled = 0
+  /** Average power of the step being ridden: which step, and its running sums. */
+  private stepIndex = -1
+  private stepSum = 0
+  private stepCount = 0
   private view: RideView
   private readonly listeners = new Set<() => void>()
 
@@ -355,11 +381,42 @@ export class RideSession {
     if (s.powerW !== null) {
       this.sumPower += s.powerW
       this.countPower++
+      this.maxPower = Math.max(this.maxPower ?? 0, s.powerW)
     }
     if (s.hrBpm !== null) {
       this.sumHr += s.hrBpm
       this.countHr++
+      this.maxHr = Math.max(this.maxHr ?? 0, s.hrBpm)
     }
+    if (s.cadenceRpm !== null && s.cadenceRpm > 0) {
+      this.sumCadence += s.cadenceRpm
+      this.countCadence++
+    }
+    // Same method as `normalized` in workout.ts: missing readings count as 0 W.
+    const p = s.powerW ?? 0
+    this.sumZeroFilled += p
+    this.npWindow.push(p)
+    this.npWindowSum += p
+    if (this.npWindow.length > 30) this.npWindowSum -= this.npWindow.shift()!
+    if (this.npWindow.length === 30) {
+      this.npSum4 += (this.npWindowSum / 30) ** 4
+      this.npCount++
+    }
+    if (s.segment !== this.stepIndex) {
+      this.stepIndex = s.segment
+      this.stepSum = 0
+      this.stepCount = 0
+    }
+    if (s.powerW !== null) {
+      this.stepSum += s.powerW
+      this.stepCount++
+    }
+  }
+
+  private normalizedPower(): number | null {
+    if (this.countPower === 0) return null
+    if (this.npCount === 0) return this.sumZeroFilled / this.samples.length
+    return (this.npSum4 / this.npCount) ** 0.25
   }
 
   /** The planned target right now in watts, with the intensity adjustment applied. */
@@ -393,6 +450,8 @@ export class RideSession {
     const segment = segmentAt(this.segments, this.positionS)
     const next = segment ? (this.segments[segment.index + 1] ?? null) : null
     const recent = this.samples.slice(-3).filter((s) => s.powerW !== null)
+    const np = this.normalizedPower()
+    const intensityFactor = np !== null && this.profile.ftp > 0 ? np / this.profile.ftp : null
     return {
       status: this.status,
       positionS: this.positionS,
@@ -411,6 +470,15 @@ export class RideSession {
       avgHrBpm: this.countHr ? Math.round(this.sumHr / this.countHr) : null,
       workKJ: this.sumPower / 1000,
       sampleCount: this.samples.length,
+      npW: np === null ? null : Math.round(np),
+      intensityFactor: intensityFactor === null ? null : Math.round(intensityFactor * 100) / 100,
+      tss: intensityFactor === null ? null : Math.round((this.samples.length / 3600) * intensityFactor ** 2 * 100),
+      maxPowerW: this.maxPower,
+      maxHrBpm: this.maxHr,
+      avgCadenceRpm: this.countCadence ? Math.round(this.sumCadence / this.countCadence) : null,
+      avgSpeedKph: this.activeS ? (this.distanceM / this.activeS) * 3.6 : 0,
+      stepAvgPowerW:
+        segment && segment.index === this.stepIndex && this.stepCount ? Math.round(this.stepSum / this.stepCount) : null,
     }
   }
 
