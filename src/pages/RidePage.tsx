@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { connection } from '../ble/devices.ts'
 import { FloatingRide, useFloatingWindow } from '../components/FloatingWindow.tsx'
+import { RideChangeCard } from '../components/RideChangeCard.tsx'
 import { Button, Card, StatusDot } from '../components/ui.tsx'
 import { WorkoutGraph } from '../components/WorkoutGraph.tsx'
 import { rampCooldownIndex } from '../domain/ftpTest.ts'
@@ -87,7 +88,7 @@ function Ride({ session }: { session: RideSession }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
       if (e.code === 'Space') {
         e.preventDefault()
         const status = session.getView().status
@@ -95,10 +96,10 @@ function Ride({ session }: { session: RideSession }) {
         else if (status === 'paused' || status === 'autopaused') session.resume()
       } else if (e.code === 'ArrowUp') {
         e.preventDefault()
-        session.adjustIntensity(0.05)
+        session.adjustIntensity(0.01)
       } else if (e.code === 'ArrowDown') {
         e.preventDefault()
-        session.adjustIntensity(-0.05)
+        session.adjustIntensity(-0.01)
       }
     }
     window.addEventListener('keydown', onKey)
@@ -196,6 +197,7 @@ function Ride({ session }: { session: RideSession }) {
         <Small label="Elapsed" value={formatDuration(view.activeS)} testId="ride-elapsed" />
         <Small
           label="Remaining"
+          testId="ride-remaining"
           value={rampTest && (view.segment?.index ?? 0) < cooldownIndex ? 'open' : formatDuration(view.totalS - view.positionS)}
         />
         <Small label="Avg power" value={view.avgPowerW === null ? '–' : `${view.avgPowerW} W`} />
@@ -253,14 +255,14 @@ function Ride({ session }: { session: RideSession }) {
           </Button>
         )}
         <span className="flex items-center gap-2">
-          <Button onClick={() => session.adjustIntensity(-0.05)} kind="quiet" size="lg" title="Arrow down">
-            − 5 %
+          <Button onClick={() => session.adjustIntensity(-0.01)} kind="quiet" size="lg" title="Arrow down">
+            − 1 %
           </Button>
           <span className="w-28 whitespace-nowrap text-center text-sm tabular-nums" data-testid="ride-intensity">
             Intensity {Math.round(view.intensity * 100)} %
           </span>
-          <Button onClick={() => session.adjustIntensity(0.05)} kind="quiet" size="lg" title="Arrow up">
-            + 5 %
+          <Button onClick={() => session.adjustIntensity(0.01)} kind="quiet" size="lg" title="Arrow up">
+            + 1 %
           </Button>
         </span>
         <span className="ml-auto flex items-center gap-2">
@@ -291,6 +293,7 @@ function Ride({ session }: { session: RideSession }) {
           )}
         </span>
       </div>
+      <RideChangeCard session={session} />
       <p className="text-xs text-stone-500">
         Keys: space pauses and resumes, arrow up and down change the intensity. Keep this tab open while riding.
         {floating.supported &&

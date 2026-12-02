@@ -122,6 +122,64 @@ export function powerAt(segment: Segment, t: number): number {
   return segment.power + (segment.powerEnd - segment.power) * f
 }
 
+/** Length of a block in seconds, as `flatten` counts it. */
+export function blockDuration(block: Block): number {
+  if (block.type === 'step') return Math.max(0, Math.round(block.durationS))
+  return block.count * block.blocks.reduce((sum, b) => sum + blockDuration(b), 0)
+}
+
+const roundFraction = (f: number) => Math.round(f * 1000) / 1000
+
+/** A repeat of `count` runs; a single run is written out without the repeat around it. */
+const repeated = (count: number, blocks: Block[]): Block[] =>
+  count <= 0 ? [] : count === 1 ? blocks : [{ type: 'repeat', count, blocks }]
+
+/**
+ * Cuts a workout at position `t` seconds: `before` is what runs until then, `after` what
+ * runs from then on. A step that spans `t` is cut in two (a ramp at its value at `t`); a
+ * repeat that spans it becomes the full runs, the cut run, and the runs still to come.
+ * Flattening `[...before, ...after]` gives the same timeline as the whole workout.
+ */
+export function splitAt(blocks: Block[], t: number): { before: Block[]; after: Block[] } {
+  const before: Block[] = []
+  const after: Block[] = []
+  let left = Math.max(0, Math.round(t))
+  for (const block of blocks) {
+    const d = blockDuration(block)
+    if (left >= d) {
+      before.push(block)
+      left -= d
+      continue
+    }
+    if (left === 0) {
+      after.push(block)
+      continue
+    }
+    if (block.type === 'step') {
+      const end = block.powerEnd ?? block.power
+      const at = roundFraction(block.power + ((end - block.power) * left) / d)
+      const ramp = end !== block.power
+      before.push({ ...block, durationS: left, ...(ramp ? { powerEnd: at } : {}) })
+      after.push({ ...block, durationS: d - left, ...(ramp ? { power: at, powerEnd: end } : {}) })
+    } else {
+      const run = d / block.count
+      const full = Math.floor(left / run)
+      const into = left - full * run
+      before.push(...repeated(full, block.blocks))
+      if (into > 0) {
+        const cut = splitAt(block.blocks, into)
+        before.push(...cut.before)
+        after.push(...cut.after)
+        after.push(...repeated(block.count - full - 1, block.blocks))
+      } else {
+        after.push(...repeated(block.count - full, block.blocks))
+      }
+    }
+    left = 0
+  }
+  return { before, after }
+}
+
 export interface WorkoutStats {
   durationS: number
   /** Planned intensity factor: normalized power as a fraction of FTP. */

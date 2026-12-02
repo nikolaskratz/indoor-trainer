@@ -105,17 +105,34 @@ function forModel(blocks: OutBlock[]): unknown[] {
   )
 }
 
-/** The current workout as the part of the message Claude reads before the change request. */
-export function describeBase(base: BaseWorkout): string {
+/** Set when the rider is riding the workout right now: how far they are, in seconds. */
+export type RideState = { riddenS: number }
+
+/** What the app sent as `ride`; undefined when it is not a usable ride state. */
+export function readRide(raw: unknown): RideState | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const s = (raw as Record<string, unknown>).riddenS
+  return within(s, 0, 12 * 3600) ? { riddenS: Math.round(s) } : undefined
+}
+
+const minutes = (s: number) => (s % 60 === 0 ? `${s / 60} min` : `${Math.floor(s / 60)} min ${s % 60} s`)
+
+/**
+ * The current workout as the part of the message Claude reads before the change request.
+ * During a ride `base.blocks` holds only the rest of the workout, from now on.
+ */
+export function describeBase(base: BaseWorkout, ride?: RideState): string {
   const total = totalSeconds(base.blocks)
-  const length = total % 60 === 0 ? `${total / 60} min` : `${Math.floor(total / 60)} min ${total % 60} s`
   return [
-    'Current workout:',
+    ride ? 'Workout the rider is riding right now:' : 'Current workout:',
     `Name: ${base.name}`,
     base.description && `Description: ${base.description}`,
     base.prompt && `First requested as: ${base.prompt}`,
     base.changes.length > 0 && `Changes already made:\n${base.changes.map((c, i) => `${i + 1}. ${c}`).join('\n')}`,
-    `Total length: ${length}`,
+    ride
+      ? `Ridden so far: ${minutes(ride.riddenS)}. Left as planned: ${minutes(total)}.\n` +
+        'The steps below are only the rest of the workout, starting now. The first one is the step the rider is in, with the time it has left.'
+      : `Total length: ${minutes(total)}`,
     'Steps in order, as JSON. Targets are percent of FTP. An entry with "repeat" runs its steps that many times in a row.',
     `[\n${forModel(base.blocks)
       .map((b) => JSON.stringify(b))

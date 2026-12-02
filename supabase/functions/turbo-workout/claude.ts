@@ -3,7 +3,7 @@
 import Anthropic from 'npm:@anthropic-ai/sdk@1.1.0'
 import { betaZodOutputFormat } from 'npm:@anthropic-ai/sdk@1.1.0/helpers/beta/zod'
 import * as z from 'npm:zod@4.6.7/v4'
-import { describeBase, type BaseWorkout, type OutBlock, type OutStep } from './base.ts'
+import { describeBase, type BaseWorkout, type OutBlock, type OutStep, type RideState } from './base.ts'
 
 export { Anthropic }
 
@@ -95,9 +95,24 @@ change: about a third more or less time, or about 5 percent of FTP. Keep duratio
 keeps its openers unless the request removes them.
 - If the request can be read in more than one way, choose the most sensible reading.
 - Keep the name unless it no longer fits, for example because it states a length that changed.
-- The description describes the session as it now is, in one or two sentences, and says what you changed.`
+- The description describes the session as it now is, in one or two sentences, and says what you changed.
 
-function prompt(request: string, p: Profile, base?: BaseWorkout): string {
+Changing the rest of a workout during the ride:
+When the message says the rider is riding the workout right now, the steps given are only what is still \
+to come, starting at this moment, and the first step is the one the rider is in, with the time it has \
+left. Return only the rest of the workout from now on, with the change applied. Never include what has \
+been ridden. The rules for changing a workout apply as well.
+- The rider is warm. Never add a warm-up or openers.
+- A request about what to do now ("5 min cool-down, then end", "easy spinning for a bit") replaces the \
+current step at once. Any other change leaves the current step as it is.
+- "End", "stop", "finish" and similar mean the returned steps end there. Drop every step after that point. \
+If the rider wants to stop right away, return one easy step of 1 minute at 50 percent.
+- Riding that is added without a place stated ("add 20 min Z2") goes in before the cool-down. If the \
+rider is already in the cool-down, the added riding starts now and what is left of the cool-down follows it.
+- The description is one short sentence to the rider about what is coming now, for example "5 minutes \
+of cool-down, then the workout ends." Keep the name as it is.`
+
+function prompt(request: string, p: Profile, base?: BaseWorkout, ride?: RideState): string {
   const facts = [
     `FTP: ${Math.round(p.ftp)} W`,
     p.weightKg && `Weight: ${p.weightKg} kg`,
@@ -106,7 +121,7 @@ function prompt(request: string, p: Profile, base?: BaseWorkout): string {
   ].filter(Boolean)
   const rider = `Rider:\n${facts.join('\n')}`
   if (!base) return `${rider}\n\nRequest:\n${request}`
-  return `${rider}\n\n${describeBase(base)}\n\nChange requested:\n${request}`
+  return `${rider}\n\n${describeBase(base, ride)}\n\n${ride ? 'Change requested for the rest of the ride' : 'Change requested'}:\n${request}`
 }
 
 /** Converts the model's two-level structure into the app's nested blocks; null with a reason if unusable. */
@@ -162,16 +177,23 @@ function toBlocks(result: z.infer<typeof Result>): { blocks: OutBlock[] } | { pr
  * Builds a workout from a description, or, when `base` is given, applies a change request to it.
  * `workout` is null when Claude gave no usable answer; `problem` then says why in plain words.
  */
-export async function generateWorkout(apiKey: string, request: string, profile: Profile, base?: BaseWorkout) {
+export async function generateWorkout(
+  apiKey: string,
+  request: string,
+  profile: Profile,
+  base?: BaseWorkout,
+  ride?: RideState,
+) {
   const client = new Anthropic({ apiKey })
   const response = await client.beta.messages.parse({
     model: MODEL,
     max_tokens: MAX_TOKENS,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
-    output_config: { effort: 'medium', format: betaZodOutputFormat(Result) },
+    // Mid-ride the rider is waiting on the bike: answer quicker.
+    output_config: { effort: ride ? 'low' : 'medium', format: betaZodOutputFormat(Result) },
     system: SYSTEM,
-    messages: [{ role: 'user', content: prompt(request, profile, base) }],
+    messages: [{ role: 'user', content: prompt(request, profile, base, ride) }],
   })
   const spent = { model: response.model, usage: response.usage }
   if (response.stop_reason === 'refusal' || !response.parsed_output) {

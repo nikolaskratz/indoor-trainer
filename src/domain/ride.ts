@@ -102,10 +102,11 @@ const MIN_INTENSITY = 0.5
 const MAX_INTENSITY = 1.5
 
 export class RideSession {
-  readonly workout: Workout
+  /** The workout being ridden; `replaceAhead` changes what is still to come. */
+  workout: Workout
   readonly profile: RiderProfile
-  readonly segments: Segment[]
-  readonly totalS: number
+  segments: Segment[]
+  totalS: number
   readonly samples: RideSample[] = []
   startTs = 0
   private readonly io: RideIO
@@ -231,7 +232,28 @@ export class RideSession {
     this.emit()
   }
 
-  /** Makes every remaining target harder or easier, in steps such as +0.05. */
+  /**
+   * Swaps in a changed workout while riding. It must match the current one up to the
+   * position the change was asked at (see `splitAt`); the ride carries on from where it
+   * is now, which may already be inside or past the changed part.
+   */
+  replaceWorkout(workout: Workout): void {
+    if (this.status === 'finished') return
+    const before = this.currentTargetW()
+    this.workout = workout
+    this.segments = flatten(workout.blocks)
+    this.totalS = totalDuration(this.segments)
+    if (this.status !== 'ready' && this.positionS >= this.totalS) {
+      this.finish()
+      return
+    }
+    this.lastSegment = segmentAt(this.segments, this.positionS)?.index ?? -1
+    if (this.status !== 'ready' && this.currentTargetW() !== before) this.io.cue?.('change')
+    this.sendTarget()
+    this.emit()
+  }
+
+  /** Makes every remaining target harder or easier, in steps such as +0.01. */
   adjustIntensity(delta: number): void {
     const next = Math.round((this.intensity + delta) * 100) / 100
     this.intensity = Math.min(MAX_INTENSITY, Math.max(MIN_INTENSITY, next))

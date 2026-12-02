@@ -2,7 +2,8 @@
 //
 // Called by the Indoor Trainer app with the user's Supabase JWT and
 // {prompt, profile: {ftp, weightKg, maxHr, thresholdHr}}. With {base: <a workout>} as well,
-// the prompt is a change request ("make the warm-up shorter") applied to that workout.
+// the prompt is a change request ("make the warm-up shorter") applied to that workout. With
+// {ride: {riddenS}} too, the rider is riding it now and base holds only the rest of it.
 // Only the owner and the people they let in (see turbo_access_of) may call it, so nobody
 // else can spend the API key. Each account is also limited to a number of requests per hour
 // and a budget per month: turbo_usage_start reserves a request or refuses, and the tokens
@@ -11,7 +12,7 @@
 // Needs the ANTHROPIC_API_KEY secret (already set in this project for plant-ai).
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { readBase } from './base.ts'
+import { readBase, readRide } from './base.ts'
 import { Anthropic, generateWorkout, MODEL, type Profile } from './claude.ts'
 import { limitMessage, spent, type Refusal } from './usage.ts'
 
@@ -42,7 +43,7 @@ Deno.serve(async (req) => {
     const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
     if (!apiKey) return json({ error: 'Workout generation is not set up yet (missing ANTHROPIC_API_KEY).' }, 503)
 
-    const body = (await req.json()) as { prompt?: unknown; profile?: Record<string, unknown>; base?: unknown }
+    const body = (await req.json()) as { prompt?: unknown; profile?: Record<string, unknown>; base?: unknown; ride?: unknown }
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
     const changing = body.base !== undefined && body.base !== null
     if (!prompt) return json({ error: changing ? 'Describe what to change.' : 'Describe the workout you want.' }, 400)
@@ -58,9 +59,11 @@ Deno.serve(async (req) => {
 
     const base = changing ? readBase(body.base) : undefined
     if (base === null) return json({ error: 'This workout cannot be changed: its steps are not readable.' }, 400)
+    // During a ride the base is only the rest of the workout, from where the rider is.
+    const ride = base ? readRide(body.ride) : undefined
 
     // The spending guard. If it cannot be asked, nothing is sent to Claude.
-    const reserved = await supabase.rpc('turbo_usage_start', { p_user: data.user.id, p_kind: base ? 'change' : 'new' })
+    const reserved = await supabase.rpc('turbo_usage_start', { p_user: data.user.id, p_kind: ride ? 'ride' : base ? 'change' : 'new' })
     if (reserved.error) throw reserved.error
     const slot = (reserved.data ?? {}) as { ok?: boolean; id?: number } & Refusal
     if (slot.ok !== true || typeof slot.id !== 'number') {
@@ -68,14 +71,14 @@ Deno.serve(async (req) => {
       return json({ error: limitMessage(slot, Date.now()) }, 429)
     }
 
-    const { workout, problem, model, usage } = await generateWorkout(apiKey, prompt, profile, base)
+    const { workout, problem, model, usage } = await generateWorkout(apiKey, prompt, profile, base, ride)
     const cost = spent(MODEL, model, usage)
     const recorded = await supabase
       .from('turbo_usage')
       .update({ model, input_tokens: cost.inputTokens, output_tokens: cost.outputTokens, cost_usd: cost.costUsd })
       .eq('id', slot.id)
     if (recorded.error) console.error('turbo-workout: usage not recorded:', recorded.error.message)
-    console.log('turbo-workout:', base ? 'change' : 'new', model, cost.inputTokens, 'in', cost.outputTokens, 'out', cost.costUsd, 'USD', problem ?? 'ok')
+    console.log('turbo-workout:', ride ? 'ride' : base ? 'change' : 'new', model, cost.inputTokens, 'in', cost.outputTokens, 'out', cost.costUsd, 'USD', problem ?? 'ok')
     if (!workout) return json({ error: problem ?? 'Could not build a workout from that. Try rephrasing it.' }, 502)
     return json({ workout })
   } catch (e) {

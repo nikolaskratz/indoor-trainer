@@ -9,7 +9,7 @@ Live: https://nikolaskratz.github.io/indoor-trainer/
 
 - Ready-made workouts with a preview (duration, intensity, training stress).
 - Ride screen: target and actual power, heart rate, cadence, step countdown, workout graph with
-  progress; pause, skip, intensity adjustment, auto-pause, beeps.
+  progress; pause, skip, intensity adjustment in 1 % steps, auto-pause, beeps.
 - Trainer control over FTMS, with automatic reconnect; heart rate strap.
 - Recording once a second, distance from a power-based speed model on a flat road.
 - Ride summary, history and TCX file download.
@@ -29,6 +29,12 @@ Live: https://nikolaskratz.github.io/indoor-trainer/
 - Change a workout with a second description ("make the warm-up shorter") on its page: your own
   workouts change in place (with an undo), a built-in one is saved as a changed copy. Same edge
   function, called with the current workout as `base`.
+
+- Change what's coming up during a ride ("5 min cool-down, then end", "add 20 min of mixed Z2"):
+  the app cuts the workout at the current position (`splitAt` in `src/domain/workout.ts`), sends
+  only the rest to the same edge function with `ride: {riddenS}`, and swaps the answer in
+  behind what was ridden (`RideSession.replaceWorkout`). It changes the ride only, not the
+  saved workout; undo is possible while riding.
 
 - Strava: connect once (profile page), then upload a finished ride from its summary as a virtual
   ride. Server side: edge function `supabase/functions/turbo-strava` plus the table in

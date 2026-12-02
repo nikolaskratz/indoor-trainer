@@ -216,3 +216,59 @@ describe('ride session', () => {
     expect(world.targets).toEqual([200, 200])
   })
 })
+
+describe('changing the rest of a ride', () => {
+  const changed = (blocks: Block[]) => workout(blocks)
+
+  it('carries on from the same position in the changed workout', () => {
+    const { world, ride, run } = rig([step(60, 0.5), step(600, 1.0), step(300, 0.6)])
+    ride.start()
+    run(90)
+    expect(world.targets.at(-1)).toBe(200)
+    // Asked at 90 s: "5 min easy, then end"; the answer comes 10 s later
+    run(10)
+    ride.replaceWorkout(changed([step(60, 0.5), step(30, 1.0), step(300, 0.45)]))
+    expect(ride.getView().positionS).toBe(100)
+    expect(ride.totalS).toBe(390)
+    expect(world.targets.at(-1)).toBe(90)
+    expect(world.cues.at(-1)).toBe('change')
+    expect(ride.samples).toHaveLength(100)
+    run(290)
+    expect(ride.getView().status).toBe('finished')
+  })
+
+  it('does not beep when the target stays the same', () => {
+    const { world, ride, run } = rig([step(60, 0.5), step(600, 1.0)])
+    ride.start()
+    run(90)
+    const cues = world.cues.length
+    ride.replaceWorkout(changed([step(60, 0.5), step(120, 1.0), step(600, 0.6)]))
+    expect(world.cues.length).toBe(cues)
+    expect(ride.totalS).toBe(780)
+  })
+
+  it('finishes when the changed workout is already over', () => {
+    const { ride, run } = rig([step(60, 0.5), step(600, 1.0)])
+    ride.start()
+    run(90)
+    ride.replaceWorkout(changed([step(60, 0.5), step(20, 0.5)]))
+    expect(ride.getView().status).toBe('finished')
+  })
+
+  it('keeps the change after a reload', () => {
+    const { io, ride, run } = rig([step(60, 0.5), step(600, 1.0)])
+    ride.start()
+    run(30)
+    ride.replaceWorkout(changed([step(60, 0.5), step(120, 0.7)]))
+    const again = RideSession.restore(ride.snapshot(), io, { autoPause: true })
+    expect(again.totalS).toBe(180)
+  })
+
+  it('changes the intensity in 1 % steps', () => {
+    const { world, ride } = rig([step(600, 1.0)])
+    ride.start()
+    ride.adjustIntensity(0.01)
+    expect(ride.getView().intensity).toBe(1.01)
+    expect(world.targets.at(-1)).toBe(202)
+  })
+})

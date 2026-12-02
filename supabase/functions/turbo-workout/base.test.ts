@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_WORKOUTS } from '../../../src/domain/builtin.ts'
 import { flatten, totalDuration } from '../../../src/domain/workout.ts'
-import { describeBase, readBase, totalSeconds } from './base.ts'
+import { describeBase, readBase, readRide, totalSeconds } from './base.ts'
 
 const step = (over: Record<string, unknown> = {}) => ({ type: 'step', kind: 'steady', durationS: 600, power: 0.65, ...over })
 
@@ -113,5 +113,23 @@ describe('describeBase', () => {
     expect(out).not.toContain('First requested as')
     expect(out).not.toContain('Changes already made')
     expect(out).toContain('Total length: 10 min')
+  })
+})
+
+describe('during a ride', () => {
+  it('reads how far the rider is, and nothing else', () => {
+    expect(readRide({ riddenS: 4800.4 })).toEqual({ riddenS: 4800 })
+    expect(readRide({ riddenS: -1 })).toBeUndefined()
+    expect(readRide({ riddenS: '60' })).toBeUndefined()
+    expect(readRide(undefined)).toBeUndefined()
+  })
+
+  it('tells Claude that the steps are only the rest of the workout', () => {
+    const base = readBase({ name: '90 min endurance', description: '', blocks: [step({ durationS: 330 }), step({ kind: 'cooldown', durationS: 300 })] })!
+    const text = describeBase(base, { riddenS: 4800 })
+    expect(text).toContain('riding right now')
+    expect(text).toContain('Ridden so far: 80 min. Left as planned: 10 min 30 s.')
+    expect(text).toContain('only the rest of the workout, starting now')
+    expect(text).not.toContain('Total length')
   })
 })

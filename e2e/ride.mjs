@@ -46,10 +46,15 @@ await withApp(4180, async ({ page, base }) => {
   await status.getByText('Riding').waitFor()
 
   // Intensity
-  await page.getByRole('button', { name: '+ 5 %' }).click()
-  await page.getByTestId('ride-intensity').getByText('105 %').waitFor()
-  await page.getByRole('button', { name: '− 5 %' }).click()
+  await page.getByRole('button', { name: '+ 1 %' }).click()
+  await page.getByRole('button', { name: '+ 1 %' }).click()
+  await page.getByTestId('ride-intensity').getByText('102 %').waitFor()
+  await page.keyboard.press('ArrowDown')
+  await page.getByTestId('ride-intensity').getByText('101 %').waitFor()
+  await page.getByRole('button', { name: '− 1 %' }).click()
   await page.getByTestId('ride-intensity').getByText('100 %').waitFor()
+  // Signed out, the ride cannot be changed by description
+  check((await page.getByText("Change what's coming up").count()) === 0, 'the ride change is offered while signed out')
 
   // The rider stops pedalling: the ride pauses by itself and continues afterwards
   await page.evaluate(() => window.__sim.setPedalling(false))

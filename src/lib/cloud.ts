@@ -3,7 +3,7 @@
 
 import { createClient, FunctionsHttpError, type Session } from '@supabase/supabase-js'
 import type { RiderProfile } from '../domain/ride.ts'
-import { validateWorkout, type Block, type Workout } from '../domain/workout.ts'
+import { splitAt, validateWorkout, type Block, type Workout } from '../domain/workout.ts'
 import { Store } from './store.ts'
 
 // Publishable key: safe to ship in the client; the server checks who is calling.
@@ -80,7 +80,12 @@ sessionStore.subscribe(() => {
 type Generated = { name: string; description: string; blocks: Block[] }
 
 /** Calls the workout generator. Throws an Error with a readable message. */
-async function callGenerator(body: { prompt: string; profile: RiderProfile; base?: unknown }): Promise<Generated> {
+async function callGenerator(body: {
+  prompt: string
+  profile: RiderProfile
+  base?: unknown
+  ride?: { riddenS: number }
+}): Promise<Generated> {
   const { data, error } = await supabase.functions.invoke('turbo-workout', { body })
   if (error) {
     let message = 'The workout generator could not be reached. Check your connection and try again.'
@@ -102,6 +107,41 @@ async function callGenerator(body: { prompt: string; profile: RiderProfile; base
 }
 
 const newId = () => `w-${Date.now().toString(36)}`
+
+/**
+ * During a ride: asks the server to change what is still to come ("5 min cool-down, then
+ * end"). Only the part after `positionS` is sent and replaced; what was ridden stays as it
+ * was. Resolves to the whole changed workout, to hand to RideSession.replaceWorkout, and
+ * the server's one-sentence note on what changed. Throws an Error with a readable message.
+ */
+export async function changeRideAhead(
+  workout: Workout,
+  positionS: number,
+  change: string,
+  profile: RiderProfile,
+): Promise<{ workout: Workout; note: string }> {
+  const { before, after } = splitAt(workout.blocks, positionS)
+  if (after.length === 0) throw new Error('The workout is already over.')
+  // The step the rider is in may have only a few seconds left; the server wants at least 5.
+  const first = after[0]
+  if (first.type === 'step' && first.durationS < 5) after[0] = { ...first, durationS: 5 }
+  const result = await callGenerator({
+    prompt: change,
+    profile,
+    base: {
+      name: workout.name,
+      description: workout.description,
+      blocks: after,
+      prompt: workout.prompt,
+      changes: workout.changes,
+    },
+    ride: { riddenS: Math.round(positionS) },
+  })
+  return {
+    workout: { ...workout, blocks: [...before, ...result.blocks], changes: [...(workout.changes ?? []), change] },
+    note: result.description,
+  }
+}
 
 /** Asks the server to build a workout from a description. Throws an Error with a readable message. */
 export async function generateWorkout(prompt: string, profile: RiderProfile): Promise<Workout> {
