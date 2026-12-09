@@ -149,7 +149,7 @@ function detach(): void {
   activeRide.set(null)
 }
 
-const options = () => ({ autoPause: settingsStore.get().autoPause })
+const options = () => ({ autoPause: settingsStore.get().autoPause, raiseEarlyS: settingsStore.get().raiseEarlyS })
 
 /** Prepares a ride; it starts counting when `beginRide` is called. */
 export function prepareRide(workout: Workout, profile: RiderProfile): void {

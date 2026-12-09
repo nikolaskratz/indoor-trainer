@@ -16,6 +16,8 @@ import { Store } from './store.ts'
 export interface Settings {
   sound: boolean
   autoPause: boolean
+  /** Seconds a harder step's resistance is raised before the step starts; 0 = at the change. */
+  raiseEarlyS: number
 }
 
 export interface SavedRide {
@@ -99,7 +101,7 @@ export interface ProfileForm {
 }
 
 const EMPTY_PROFILE: ProfileForm = { ftp: null, weightKg: null, maxHr: null, thresholdHr: null }
-const DEFAULT_SETTINGS: Settings = { sound: true, autoPause: true }
+const DEFAULT_SETTINGS: Settings = { sound: true, autoPause: true, raiseEarlyS: 3 }
 
 export const profileStore = new Store<ProfileForm>(read<ProfileForm>(KEY.profile, EMPTY_PROFILE))
 profileStore.subscribe(() => {

@@ -119,6 +119,32 @@ export function ProfilePage() {
               </span>
             </span>
           </label>
+          <div className="flex items-start gap-2">
+            <span className="flex-1">
+              <span className="font-medium">Raise resistance early</span>
+              <span className="block text-xs text-stone-500">
+                A trainer needs about 3 seconds to build up resistance. Harder steps start this much early, so a 30-second
+                effort really is 30 seconds at the target. Easier steps always start on time.
+              </span>
+            </span>
+            <span className="flex shrink-0 gap-1" role="group" aria-label="Raise resistance early">
+              {[0, 1, 2, 3, 4, 5].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={settings.raiseEarlyS === s}
+                  onClick={() => settingsStore.set({ ...settings, raiseEarlyS: s })}
+                  className={`rounded border px-2 py-0.5 text-xs tabular-nums ${
+                    settings.raiseEarlyS === s
+                      ? 'border-stone-800 bg-stone-800 text-white'
+                      : 'border-stone-300 text-stone-600 hover:border-stone-500'
+                  }`}
+                >
+                  {s} s
+                </button>
+              ))}
+            </span>
+          </div>
         </div>
       </Card>
     </div>

@@ -101,6 +101,12 @@ export interface RideSnapshot {
 
 export interface RideOptions {
   autoPause: boolean
+  /**
+   * Seconds before a harder step starts that its target is sent, because a trainer
+   * needs a few seconds to build up resistance (about 3 s measured on real rides).
+   * 0 or missing = exactly at the change. Easier steps are always sent on time.
+   */
+  raiseEarlyS?: number
 }
 
 const AUTO_PAUSE_BELOW_W = 5
@@ -112,6 +118,8 @@ const PAUSE_TARGET = 0.5
 const MAX_TICK_MS = 5000
 const MIN_INTENSITY = 0.5
 const MAX_INTENSITY = 1.5
+/** Only a jump of at least this share of FTP is sent early (the ramp test climbs 6 % a minute). */
+const RAISE_EARLY_MIN_JUMP = 0.1
 
 export class RideSession {
   /** The workout being ridden; `replaceAhead` changes what is still to come. */
@@ -426,6 +434,18 @@ export class RideSession {
     return Math.round(powerAt(segment, this.positionS) * this.profile.ftp * this.intensity)
   }
 
+  /** The next step's target when it is clearly harder and starts within `raiseEarlyS`; else null. */
+  private earlyTargetW(planned: number): number | null {
+    const lead = this.options.raiseEarlyS ?? 0
+    if (lead <= 0) return null
+    const segment = segmentAt(this.segments, this.positionS)
+    if (!segment || segment.endS - this.positionS > lead) return null
+    const next = this.segments[segment.index + 1]
+    if (!next) return null
+    const nextW = Math.round(powerAt(next, next.startS) * this.profile.ftp * this.intensity)
+    return nextW - planned >= this.profile.ftp * this.intensity * RAISE_EARLY_MIN_JUMP ? nextW : null
+  }
+
   private sendTarget(): void {
     let watts: number | null
     if (this.status === 'finished' || this.status === 'ready') {
@@ -434,6 +454,10 @@ export class RideSession {
       const planned = this.currentTargetW()
       const paused = this.status === 'paused' || this.status === 'autopaused'
       watts = planned === null ? null : paused ? Math.min(planned, Math.round(this.profile.ftp * PAUSE_TARGET)) : planned
+      if (this.status === 'running' && planned !== null) {
+        const early = this.earlyTargetW(planned)
+        if (early !== null) watts = early
+      }
     }
     if (watts === this.lastSentW) return
     this.lastSentW = watts

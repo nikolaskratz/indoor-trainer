@@ -22,7 +22,7 @@ const workout = (blocks: Block[]): Workout => ({
 const profile: RiderProfile = { ftp: 200, weightKg: 75, maxHr: 185, thresholdHr: 165 }
 
 /** A fake world: a clock the test advances, a rider with fixed readings, and a record of what was sent. */
-function rig(blocks: Block[], autoPause = true) {
+function rig(blocks: Block[], autoPause = true, raiseEarlyS?: number) {
   const world = {
     now: 1_000_000,
     reading: { powerW: 150, cadenceRpm: 90, hrBpm: 130 } as LiveReading,
@@ -36,7 +36,7 @@ function rig(blocks: Block[], autoPause = true) {
     takeSecond: () => world.reading,
     cue: (kind) => world.cues.push(kind),
   }
-  const ride = new RideSession(workout(blocks), profile, io, { autoPause })
+  const ride = new RideSession(workout(blocks), profile, io, { autoPause, raiseEarlyS })
   /** Advances the clock in 250 ms ticks. */
   const run = (seconds: number) => {
     for (let i = 0; i < seconds * 4; i++) {
@@ -63,6 +63,41 @@ describe('ride session', () => {
     // Finishing releases the trainer
     expect(world.targets).toEqual([100, 200, 120, null])
     expect(ride.samples).toHaveLength(30)
+  })
+
+  it('sends a harder step early, an easier step on time, and records the planned target', () => {
+    const { world, run, ride: early } = rig([step(10, 0.5), step(10, 1.2), step(10, 0.5)], false, 3)
+    early.start()
+    expect(world.targets).toEqual([100])
+    run(6)
+    expect(world.targets).toEqual([100])
+    run(1) // 3 s before the effort
+    expect(world.targets).toEqual([100, 240])
+    expect(early.getView().targetW).toBe(100)
+    run(3)
+    expect(early.getView().segment?.index).toBe(1)
+    run(6)
+    // The easier step is not sent early
+    expect(world.targets).toEqual([100, 240])
+    run(4)
+    expect(world.targets).toEqual([100, 240, 100])
+    expect(early.samples[7]).toMatchObject({ segment: 0, targetW: 100 })
+  })
+
+  it('does not send small jumps or paused targets early', () => {
+    const { world, run, ride } = rig([step(10, 0.5), step(10, 0.56), step(10, 1.2)], false, 3)
+    ride.start()
+    run(9)
+    expect(world.targets).toEqual([100])
+    run(1)
+    expect(world.targets).toEqual([100, 112])
+    run(6)
+    ride.pause()
+    expect(world.targets.at(-1)).toBe(100)
+    ride.resume()
+    expect(world.targets.at(-1)).toBe(112)
+    run(1)
+    expect(world.targets.at(-1)).toBe(240)
   })
 
   it('records one sample per second with position, target and distance', () => {
