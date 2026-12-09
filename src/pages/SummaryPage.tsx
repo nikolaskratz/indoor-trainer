@@ -81,6 +81,7 @@ export function SummaryPage({ id }: { id: string }) {
           segments={flatten(ride.workout.blocks)}
           samples={ride.samples}
           ftp={ride.profile.ftp}
+          intensity={ride.intensity}
           maxHr={ride.profile.maxHr}
         />
         <p className="mt-1 text-xs text-stone-500">

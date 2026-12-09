@@ -99,7 +99,7 @@ export function WorkoutPage({ id }: { id: string }) {
 
       {workout.test === 'ramp' ? (
         <Card>
-          <WorkoutGraph segments={segments} />
+          <WorkoutGraph segments={segments} ftp={ftp ?? undefined} />
           <ul className="mt-4 max-w-3xl list-disc space-y-1 pl-5 text-sm text-stone-700 dark:text-stone-300">
             <li>
               The plan runs far past what anyone can ride. You stop when you cannot hold the target any more, press
@@ -116,7 +116,7 @@ export function WorkoutPage({ id }: { id: string }) {
         </Card>
       ) : (
         <Card>
-          <WorkoutGraph segments={segments} />
+          <WorkoutGraph segments={segments} ftp={ftp ?? undefined} />
           <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
             {[
               ['Duration', formatDuration(stats.durationS)],

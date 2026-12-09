@@ -221,6 +221,7 @@ function Ride({ session }: { session: RideSession }) {
           segments={session.segments}
           samples={session.samples}
           ftp={ftp}
+          intensity={view.intensity}
           positionS={view.positionS}
           maxHr={maxHr}
         />
